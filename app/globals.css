@@ -1,0 +1,372 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #26312c;
+  background: #f5f5f3;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+button,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  border: 1px solid #bcc6be;
+  background: #fff;
+  color: #26312c;
+  border-radius: 4px;
+  padding: 7px 12px;
+}
+button:hover:not(:disabled) {
+  background: #edf1ed;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:focus-visible,
+summary:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #457858;
+  outline-offset: 3px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 23px;
+  font-weight: 600;
+}
+h2 {
+  font-size: 16px;
+}
+h3 {
+  font-size: 14px;
+}
+p {
+  margin-top: 9px;
+}
+small {
+  color: #677168;
+  font-size: 12px;
+}
+.prototype {
+  max-width: 1250px;
+  padding: 28px;
+  margin: auto;
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #d5dcd5;
+  padding-bottom: 18px;
+}
+.page-header h1 span {
+  display: inline-block;
+  margin-left: 10px;
+  font-size: 11px;
+  font-weight: 400;
+  border: 1px solid #bfc8be;
+  padding: 2px 7px;
+  vertical-align: middle;
+}
+.page-header p {
+  font-size: 13px;
+  color: #697366;
+  margin-top: 2px;
+}
+.tools,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tools button {
+  font-size: 12px;
+}
+.notice {
+  background: #fffbe9;
+  padding: 10px 13px;
+  border: 1px solid #dfd9bd;
+  margin: 15px 0;
+  font-size: 13px;
+}
+.workspace {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.conversation,
+.understanding {
+  border: 1px solid #d5dcd5;
+  background: #fff;
+  border-radius: 5px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid #dce1db;
+}
+.section-title span {
+  color: #6d786b;
+  font-size: 12px;
+}
+.chat-log {
+  padding: 20px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+.message {
+  padding: 13px 15px;
+  margin-bottom: 15px;
+  border: 1px solid #e0e5df;
+  border-radius: 5px;
+  background: #fafbf9;
+  overflow-wrap: anywhere;
+}
+.message > strong {
+  font-size: 12px;
+  color: #64725e;
+}
+.message p {
+  white-space: pre-wrap;
+}
+.message.learner {
+  margin-left: 34px;
+  background: #eef3ec;
+  border-color: #d8e2d3;
+}
+.message small {
+  display: block;
+  margin-top: 11px;
+}
+.message.current-question {
+  border-color: #b8cbb0;
+}
+.response-status {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.status {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid #d5dcd0;
+  border-radius: 3px;
+  background: #f3f5f0;
+  color: #6c7960;
+  font-size: 11px;
+}
+.status.supported {
+  color: #38633a;
+  background: #edf4e8;
+  border-color: #d0dfc5;
+}
+.status.developing {
+  color: #81621f;
+  background: #faf3df;
+  border-color: #e8dcb4;
+}
+.status.insufficient {
+  color: #526b83;
+  background: #eef3f8;
+  border-color: #d6e1eb;
+}
+.composer {
+  padding: 16px 20px;
+  border-top: 1px solid #dce1db;
+}
+label {
+  font-weight: 600;
+  font-size: 12px;
+  display: block;
+  margin: 12px 0 6px;
+}
+textarea {
+  width: 100%;
+  min-height: 108px;
+  padding: 10px;
+  resize: vertical;
+  line-height: 1.6;
+  border: 1px solid #bdc8ba;
+  border-radius: 4px;
+  background: #fff;
+  color: #26312c;
+}
+textarea:read-only {
+  background: #f6f7f3;
+}
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 9px;
+  gap: 10px;
+}
+.composer-actions button {
+  background: #3e6347;
+  color: #fff;
+  border-color: #3e6347;
+}
+.composer-actions button:hover:not(:disabled) {
+  background: #2e5037;
+}
+.plain-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-decoration: underline;
+  font-size: 12px;
+  margin-top: 12px;
+}
+details {
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  color: #526c4c;
+}
+details p {
+  margin-bottom: 10px;
+}
+.challenge-form {
+  border: 1px solid #c8b986;
+  background: #fffdf4;
+  padding: 15px;
+  margin-bottom: 10px;
+}
+.challenge-form .actions {
+  margin-top: 10px;
+}
+.challenge-context {
+  color: #7d704b;
+  font-size: 12px;
+}
+.error {
+  margin: 14px 20px;
+  padding: 10px;
+  color: #8a372c;
+  border: 1px solid #ecc3ba;
+  background: #fff4f1;
+}
+.understanding {
+  padding: 18px;
+}
+.panel-intro {
+  font-size: 13px;
+  color: #687562;
+}
+.concept {
+  padding-top: 17px;
+  margin-top: 17px;
+  border-top: 1px solid #e0e5dc;
+}
+.concept h3 {
+  margin-bottom: 10px;
+}
+.finding {
+  padding: 10px 0;
+}
+.finding + .finding {
+  border-top: 1px dashed #e1e6db;
+}
+.finding-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+  font-size: 12px;
+}
+.finding-title > span:first-child {
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+.finding details {
+  margin-top: 8px;
+}
+.finding blockquote {
+  margin: 11px 0;
+  padding: 8px 11px;
+  background: #f5f7f2;
+  border-left: 2px solid #afc1a4;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.finding .actions button {
+  font-size: 11px;
+  padding: 5px 8px;
+}
+.unassessed-note,
+.panel-footnote {
+  color: #738069;
+  font-size: 12px;
+}
+.panel-footnote {
+  margin-top: 20px;
+  border-top: 1px solid #e0e5dc;
+  padding-top: 14px;
+}
+.revision {
+  font-size: 12px;
+  color: #536e46;
+}
+footer {
+  color: #737d6c;
+  font-size: 12px;
+  margin-top: 20px;
+}
+@media (max-width: 850px) {
+  .prototype {
+    padding: 18px;
+  }
+  .page-header {
+    align-items: start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+  .chat-log {
+    max-height: 55vh;
+  }
+}
+@media (max-width: 420px) {
+  .prototype {
+    padding: 12px;
+  }
+  h1 {
+    font-size: 20px;
+  }
+  .page-header h1 span {
+    margin-left: 5px;
+    font-size: 10px;
+  }
+  .chat-log {
+    padding: 12px;
+  }
+  .composer {
+    padding: 12px;
+  }
+  .message.learner {
+    margin-left: 16px;
+  }
+}
