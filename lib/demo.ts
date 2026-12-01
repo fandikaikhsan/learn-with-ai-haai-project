@@ -20,6 +20,9 @@ export function demoEvidence(
     createdAt: new Date().toISOString(),
     source: "demo",
     model: "authored-demo",
+    promptVersion: "authored-sample-v2",
+    question: activity.question,
+    criteria: activity.criteria,
     reviewedNotes: false,
     ...(dimension
       ? { challengeDimension: dimension, challengeReason: reason }
@@ -30,6 +33,10 @@ export function demoEvidence(
     assessments: activity.dimensions.map((d) => ({
       dimension: d,
       status: partial ? ("developing" as const) : ("supported" as const),
+      evidenceType: partial ? ("partial" as const) : ("reasoning" as const),
+      gap: partial
+        ? "The calculation and limits of similarity are not yet demonstrated."
+        : "No material gap on this sample criterion. One assisted example does not establish independent mastery.",
       quote: answer,
       reason: partial
         ? d === "problem_solving"
@@ -67,5 +74,59 @@ export function createDemoSession(): Session {
     ],
     evidence: [demoEvidence("tokens"), demoEvidence("embeddings")],
     agreements: [],
+  };
+}
+
+export function demoReview(
+  original: Evidence,
+  dimension: Dimension,
+  kind: "misread" | "evidence",
+  reason: string,
+): Evidence {
+  const topic = topics.find((t) => t.id === original.topicId)!;
+  const previous = original.assessments.find((f) => f.dimension === dimension)!;
+  const clarification =
+    kind === "evidence"
+      ? getActivity(
+          topic,
+          original.question === topic.followups[dimension].question
+            ? dimension
+            : undefined,
+        ).example
+      : "";
+  const answer = clarification
+    ? `${original.answer}\n\nAdditional evidence:\n${clarification}`
+    : original.answer;
+  return {
+    ...original,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    answer,
+    clarification,
+    reviewOf: original.id,
+    reviewKind: kind,
+    challengeDimension: dimension,
+    challengeReason: reason,
+    feedback:
+      kind === "misread"
+        ? "Sample reconsideration: the original evidence was checked against the same criteria. The finding stays the same. No new quiz answer was required. This outcome is authored, not a live AI review."
+        : "Sample evidence review: this authored clarification supplies the previously missing reasoning. The finding now reflects that evidence; agreement or disagreement did not determine the result.",
+    assessments: [
+      {
+        ...previous,
+        ...(kind === "evidence"
+          ? {
+              status: "supported" as const,
+              evidenceType: "reasoning" as const,
+              quote: clarification,
+              gap: "No material gap on this sample criterion; independent recall remains untested.",
+              reason:
+                "The authored clarification explicitly provides the reasoning requested by the criterion. This is a sample review outcome.",
+            }
+          : {
+              reason: `On reconsideration, the original finding is retained: ${previous.reason}`,
+            }),
+      },
+    ],
   };
 }

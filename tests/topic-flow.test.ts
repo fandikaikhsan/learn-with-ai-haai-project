@@ -96,6 +96,8 @@ test("topic clarification, generated check, assessment, and reload use the same 
         {
           dimension: "explanation",
           status: "supported",
+          evidenceType: "reasoning",
+          gap: "No material gap on the stopping condition; tracing is not yet assessed.",
           quote: answer,
           reason: "The response identifies the stopping condition.",
           nextStep: "Trace the next example by hand.",

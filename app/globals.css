@@ -370,3 +370,74 @@ footer {
     margin-left: 16px;
   }
 }
+select {
+  font: inherit;
+  max-width: 100%;
+  width: 100%;
+  padding: 9px;
+  color: inherit;
+  background: white;
+  border: 1px solid #bdc8ba;
+  border-radius: 4px;
+}
+select:focus-visible,
+.finding:focus-visible,
+.error:focus-visible {
+  outline: 2px solid #457858;
+  outline-offset: 3px;
+}
+.finding-actions {
+  margin-top: 10px;
+}
+.latest-finding {
+  border-left: 3px solid #647a53;
+  padding-left: 10px;
+}
+.challenge-form {
+  margin-top: 12px;
+}
+.challenge-form textarea {
+  min-height: 80px;
+}
+.history {
+  margin-top: 12px;
+}
+.history ol {
+  padding-left: 20px;
+}
+.history li + li {
+  margin-top: 15px;
+  border-top: 1px solid #dce1db;
+}
+.request-status {
+  padding: 0 20px;
+}
+.request-status:empty {
+  display: none;
+}
+.current-question details {
+  margin-top: 10px;
+}
+.status.unable {
+  background: #f5eff8;
+  color: #654a70;
+}
+.clarification {
+  padding: 10px;
+  background: white;
+  border: 1px solid #dfd9bd;
+}
+@media (max-width: 420px) {
+  .finding-title {
+    flex-wrap: wrap;
+  }
+  .challenge-form {
+    padding: 10px;
+  }
+  .understanding {
+    padding: 12px;
+  }
+  .composer-actions {
+    flex-wrap: wrap;
+  }
+}

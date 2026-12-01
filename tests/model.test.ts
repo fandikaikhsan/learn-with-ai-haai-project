@@ -14,6 +14,8 @@ const valid: Assessment = {
     {
       dimension: "explanation",
       status: "supported",
+      evidenceType: "reasoning",
+      gap: "No material gap on this criterion; other activities remain untested.",
       reason: "Distinguishes tokens from words.",
       quote: "Tokens can be word pieces.",
       nextStep: "Apply this to another language.",
@@ -71,7 +73,13 @@ test("a substantive judgment requires evidence; insufficient evidence can have n
     validateAssessment(
       {
         ...valid,
-        assessments: [{ ...noQuote.assessments[0], status: "insufficient" }],
+        assessments: [
+          {
+            ...noQuote.assessments[0],
+            status: "insufficient",
+            evidenceType: "insufficient",
+          },
+        ],
       },
       "I don't know.",
       ["explanation"],
@@ -103,6 +111,7 @@ test("latest evidence can lower an earlier assessment as well as raise it", () =
   const original = demoEvidence("tokens");
   const followup = demoEvidence("tokens", "explanation");
   followup.assessments[0].status = "developing";
+  followup.assessments[0].evidenceType = "partial";
   assert.equal(
     currentAssessment([original, followup], "tokens", "explanation")?.status,
     "developing",

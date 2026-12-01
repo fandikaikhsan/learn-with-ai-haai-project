@@ -1,4 +1,9 @@
-import OpenAI from "openai";
+import {
+  aiClient,
+  aiConfiguration,
+  aiFailure,
+  ASSESSMENT_PROMPT_VERSION,
+} from "@/lib/ai-server";
 import { zodTextFormat } from "openai/helpers/zod";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -15,7 +20,17 @@ const inputSchema = z
   .object({
     topicId: z.string().min(1).max(40),
     learningPlan: signedPlanSchema.optional(),
-    answer: z.string().trim().min(2).max(6000),
+    answer: z.string().trim().min(1).max(13000),
+    review: z
+      .object({
+        kind: z.enum(["misread", "evidence"]),
+        originalAnswer: z.string().min(1).max(13000),
+        originalWasFollowup: z.boolean(),
+        clarification: z.string().max(6000),
+        previous: assessmentSchema.shape.assessments.element,
+      })
+      .strict()
+      .optional(),
     challengeDimension: z.enum(dimensions).optional(),
     challengeReason: z.string().trim().max(1000).optional(),
     reviewedNotes: z.boolean(),
@@ -33,23 +48,17 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Response) return error;
     return reply(
-      "Please enter a valid answer between 2 and 6,000 characters.",
+      "Please provide an answer (up to 6,000 characters, or 13,000 including original review evidence).",
       400,
     );
   }
-  if (!process.env.OPENAI_API_KEY)
-    return reply(
-      "OpenAI is not configured yet. Add OPENAI_API_KEY to .env.local (or your Vercel environment settings), then restart or redeploy. You can explore the demo meanwhile.",
-      503,
-    );
+  const config = aiConfiguration();
+  if (!config.apiKey) return aiFailure("assess", "missing_key");
   let availableTopics = topics;
   if (data.learningPlan) {
     try {
       availableTopics = planToTopics(
-        verifyPlan(
-          data.learningPlan,
-          process.env.PLAN_SIGNING_SECRET || process.env.OPENAI_API_KEY,
-        ),
+        verifyPlan(data.learningPlan, config.signingSecret!),
       );
     } catch {
       return reply(
@@ -68,14 +77,47 @@ export async function POST(request: Request) {
       "That activity or dimension is not part of this learning check.",
       400,
     );
-  const activity = getActivity(topic, data.challengeDimension);
-  const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
+  const originalActivity = getActivity(
+    topic,
+    data.review?.originalWasFollowup ? data.challengeDimension : undefined,
+  );
+  const activity = data.review
+    ? { ...originalActivity, dimensions: [data.challengeDimension!] }
+    : getActivity(topic, data.challengeDimension);
+  if (data.review) {
+    if (
+      !data.challengeDimension ||
+      data.review.previous.dimension !== data.challengeDimension
+    )
+      return reply("Choose the assessment to review.", 400);
+    try {
+      validateAssessment(
+        { feedback: "Previous finding", assessments: [data.review.previous] },
+        data.review.originalAnswer,
+        [data.challengeDimension],
+      );
+      const expectedAnswer =
+        data.review.kind === "evidence"
+          ? `${data.review.originalAnswer}\n\nAdditional evidence:\n${data.review.clarification.trim()}`
+          : data.review.originalAnswer;
+      if (
+        data.answer !== expectedAnswer ||
+        (data.review.kind === "evidence" && !data.review.clarification.trim())
+      )
+        return reply(
+          "Keep the original answer with the clarification for review.",
+          400,
+        );
+    } catch {
+      return reply(
+        "The original evidence could not be verified for review.",
+        400,
+      );
+    }
+  }
+  const model = config.model;
   try {
-    const client = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
+    const client = aiClient();
     const response = await client.responses.parse({
       model,
       store: false,
@@ -98,6 +140,7 @@ export async function POST(request: Request) {
             answer: data.answer,
             challengeReason: data.challengeReason ?? null,
             reviewedNotes: data.reviewedNotes,
+            review: data.review ?? null,
           }),
         },
       ],
@@ -106,40 +149,27 @@ export async function POST(request: Request) {
       },
     });
     if (!response.output_parsed || response.status !== "completed")
-      return reply(
-        "The model could not complete an assessment. Your answer is still here; please try again.",
-        502,
-      );
+      throw new Error("Incomplete assessment output");
     const assessment = validateAssessment(
       response.output_parsed,
       data.answer,
       activity.dimensions,
+      data.review
+        ? [data.review.originalAnswer, data.review.clarification]
+        : [data.answer],
     );
     return NextResponse.json(
-      { ...assessment, model: response.model, source: "openai" },
+      {
+        ...assessment,
+        model: response.model,
+        source: "openai",
+        promptVersion: ASSESSMENT_PROMPT_VERSION,
+        question: activity.question,
+        criteria: activity.criteria,
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    if (error instanceof OpenAI.APIError) {
-      if (error.status === 429)
-        return reply(
-          "OpenAI is currently rate limited or its API quota is exhausted. Please try again later or check the project's API billing.",
-          429,
-        );
-      if (error.status === 401 || error.status === 403)
-        return reply(
-          "The server's OpenAI key could not access the API. Check its key and project permissions.",
-          503,
-        );
-      if (error.status === 404)
-        return reply(
-          "The configured OpenAI model is unavailable. Check OPENAI_MODEL and your project's model access.",
-          503,
-        );
-    }
-    return reply(
-      "An evidence-based assessment could not be completed. Your answer has been kept. Please try again.",
-      502,
-    );
+    return aiFailure("assess", error);
   }
 }

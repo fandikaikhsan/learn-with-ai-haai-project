@@ -9,14 +9,21 @@ import {
 } from "@/lib/curriculum";
 import {
   currentAssessment,
+  appendEvidence,
+  assessmentHistory,
+  recordAgreement,
+  challengeKinds,
+  type ChallengeKind,
+  type SessionEvent,
   emptySession,
   sessionSchema,
   statusLabels,
+  evidenceTypeLabels,
   validateAssessment,
   type Evidence,
   type Session,
 } from "@/lib/model";
-import { createDemoSession, demoEvidence } from "@/lib/demo";
+import { createDemoSession, demoEvidence, demoReview } from "@/lib/demo";
 import {
   planToTopics,
   signedPlanSchema,
@@ -28,7 +35,17 @@ import {
 const STORAGE = "understand-topic-session-v1";
 const DEMO_STORAGE = "understand-topic-example-v1";
 const DRAFTS = "understand-topic-drafts-v1";
-type Challenge = { topicId: string; dimension: Dimension };
+type Challenge = { topicId: string; dimension: Dimension; evidenceId: string };
+class RequestFailure extends Error {
+  diagnosticId?: string;
+  constructor(result: { error?: string; diagnosticId?: string }) {
+    super(
+      result.error ||
+        "The learning service could not complete this step. Your work is kept.",
+    );
+    this.diagnosticId = result.diagnosticId;
+  }
+}
 
 export default function LearningApp() {
   const [session, setSession] = useState<Session>(emptySession);
@@ -37,11 +54,20 @@ export default function LearningApp() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [diagnosticId, setDiagnosticId] = useState("");
   const [storageNotice, setStorageNotice] = useState("");
   const [challengeTarget, setChallengeTarget] = useState<Challenge | null>(
     null,
   );
   const [challengeReason, setChallengeReason] = useState("");
+  const [challengeKind, setChallengeKind] = useState<ChallengeKind>("misread");
+  const [clarification, setClarification] = useState("");
+  const [status, setStatus] = useState("");
+  const [retryAction, setRetryAction] = useState<
+    "setup" | "answer" | "review" | null
+  >(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const challengeButtonRef = useRef<HTMLButtonElement | null>(null);
   const lock = useRef(false);
   const endOfChat = useRef<HTMLDivElement>(null);
 
@@ -140,6 +166,57 @@ export default function LearningApp() {
     challengeTarget,
   ]);
 
+  function logEvent(
+    type: SessionEvent["type"],
+    action: string,
+    detail?: string,
+    target?: { topicId: string; dimension?: Dimension },
+  ) {
+    const entry: SessionEvent = {
+      id: crypto.randomUUID(),
+      at: new Date().toISOString(),
+      type,
+      action,
+      detail,
+      ...target,
+    };
+    setSession((s) => ({
+      ...s,
+      events: [...(s.events ?? []), entry].slice(-2000),
+    }));
+  }
+
+  function recover(
+    action: "setup" | "answer" | "review",
+    message: string,
+    cause?: unknown,
+  ) {
+    setError(message);
+    const reference =
+      cause instanceof RequestFailure ? cause.diagnosticId : undefined;
+    setDiagnosticId(reference ?? "");
+    setStatus("This step failed. Your work and previous assessments are kept.");
+    setRetryAction(action);
+    logEvent(
+      "failure",
+      action,
+      reference ? `${message} Reference: ${reference}` : message,
+      action === "review" && challengeTarget
+        ? challengeTarget
+        : topic
+          ? { topicId: topic.id, dimension: challenge?.dimension }
+          : undefined,
+    );
+    requestAnimationFrame(() =>
+      document.getElementById("request-error")?.focus(),
+    );
+  }
+
+  function recovered(action: string) {
+    if (retryAction) logEvent("recovered", action);
+    setRetryAction(null);
+  }
+
   function exportSession() {
     const file = new Blob(
       [
@@ -152,7 +229,24 @@ export default function LearningApp() {
                 ? "LLM fundamentals example"
                 : "Topic not chosen"),
             ...session,
-            drafts,
+            exportVersion: 2,
+            activities: topics.map((t) => ({
+              id: t.id,
+              title: t.title,
+              ...getActivity(t),
+              followups: t.followups,
+              notes: t.notes,
+            })),
+            // Export only this session's drafts; sample exports must not leak a live topic draft.
+            drafts: Object.fromEntries(
+              Object.entries(drafts).filter(
+                ([key]) =>
+                  key.startsWith(session.mode + "-") ||
+                  key.startsWith("notes-" + session.mode + "-") ||
+                  (session.mode === "live" && key === "setup") ||
+                  key.startsWith("challenge-" + session.mode),
+              ),
+            ),
           },
           null,
           2,
@@ -170,7 +264,19 @@ export default function LearningApp() {
 
   function replaceSession(mode: "live" | "demo") {
     if (mode === "demo") {
-      setSession(createDemoSession());
+      try {
+        const saved = localStorage.getItem(DEMO_STORAGE);
+        const parsed = saved
+          ? sessionSchema.safeParse(JSON.parse(saved))
+          : null;
+        setSession(
+          parsed?.success && parsed.data.mode === "demo"
+            ? parsed.data
+            : createDemoSession(),
+        );
+      } catch {
+        setSession(createDemoSession());
+      }
     } else if (session.mode === "demo") {
       try {
         const saved = localStorage.getItem(STORAGE);
@@ -199,16 +305,19 @@ export default function LearningApp() {
       setDrafts({});
     }
     setError("");
+    setStatus("");
+    setRetryAction(null);
     setChallengeTarget(null);
     setChallengeReason("");
   }
 
-  async function submitTopic(event: React.FormEvent) {
-    event.preventDefault();
+  async function submitTopic(event?: React.FormEvent) {
+    event?.preventDefault();
     if (lock.current || !ready || topicDraft.trim().length < 2) return;
     lock.current = true;
     setPending(true);
     setError("");
+    setStatus("Preparing your activities…");
     const messages: SetupMessage[] = [
       ...setupMessages,
       { role: "user", content: topicDraft.trim() },
@@ -221,10 +330,7 @@ export default function LearningApp() {
         signal: AbortSignal.timeout(55000),
       });
       const result = await response.json();
-      if (!response.ok)
-        throw new Error(
-          result.error || "Could not prepare your topic. Please try again.",
-        );
+      if (!response.ok) throw new RequestFailure(result);
       const learningPlan = result.learningPlan
         ? signedPlanSchema.parse(result.learningPlan)
         : undefined;
@@ -242,15 +348,28 @@ export default function LearningApp() {
           { role: "assistant", content: assistantMessage },
         ],
         learningPlan,
+        planMetadata: {
+          model: result.model,
+          promptVersion: result.promptVersion,
+        },
       }));
       setDrafts((d) => ({ ...d, setup: "" }));
+      recovered("setup");
+      setStatus(
+        learningPlan
+          ? "Activities ready. Open What this checks before responding."
+          : "A little more context will help prepare the activities.",
+      );
+      requestAnimationFrame(() => composerRef.current?.focus());
     } catch (err) {
-      setError(
+      recover(
+        "setup",
         err instanceof Error && err.name === "TimeoutError"
-          ? "Topic setup took too long. Your message is kept; please try again."
-          : err instanceof Error
+          ? "Topic setup took too long. Your message is kept; please retry."
+          : err instanceof RequestFailure
             ? err.message
-            : "Could not connect. Your topic is still here.",
+            : "The service returned an incomplete result or could not be reached. Your work is kept; please retry.",
+        err,
       );
     } finally {
       lock.current = false;
@@ -258,22 +377,179 @@ export default function LearningApp() {
     }
   }
 
-  function beginChallenge() {
-    if (!challengeTarget || !challengeReason.trim()) return;
-    setSession((s) => ({
-      ...s,
-      activeChallenge: { ...challengeTarget, reason: challengeReason.trim() },
-    }));
+  function closeChallenge() {
+    if (challengeTarget)
+      logEvent("cancel", "challenge", challengeKind, challengeTarget);
     setChallengeTarget(null);
-    setChallengeReason("");
     setError("");
+    setRetryAction(null);
+    requestAnimationFrame(() => challengeButtonRef.current?.focus());
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  function beginChallenge() {
+    if (!challengeTarget || lock.current) return;
+    logEvent(
+      "challenge",
+      "followup",
+      `${challengeKinds[challengeKind]} ${challengeReason}`,
+      challengeTarget,
+    );
+    setStatus("Preparing a targeted follow-up…");
+    setSession((s) => ({
+      ...s,
+      activeChallenge: {
+        ...challengeTarget,
+        reason: `${challengeKinds[challengeKind]} ${challengeReason}`
+          .trim()
+          .slice(0, 1000),
+        kind: challengeKind,
+        reviewOf: challengeTarget.evidenceId,
+      },
+    }));
+    setChallengeTarget(null);
+    setError("");
+    setRetryAction(null);
+    setStatus("Follow-up ready. Only the selected dimension will be reviewed.");
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
+  async function reviewChallenge() {
+    if (
+      !challengeTarget ||
+      lock.current ||
+      !ready ||
+      challengeKind === "unclear"
+    )
+      return;
+    const original = session.evidence.find(
+      (e) => e.id === challengeTarget.evidenceId,
+    );
+    const t = topics.find((t) => t.id === challengeTarget.topicId);
+    if (!original || !t) return;
+    if (session.evidence.length >= 200) {
+      setError("This session is full. Export it and start a new session.");
+      return;
+    }
+    if (
+      challengeKind === "evidence" &&
+      !clarification.trim() &&
+      session.mode === "live"
+    ) {
+      beginChallenge();
+      return;
+    }
+    const dimension = challengeTarget.dimension;
+    const originalActivity = original.question
+      ? { question: original.question, criteria: original.criteria! }
+      : getActivity(t, original.challengeDimension);
+    const reviewAnswer =
+      challengeKind === "evidence"
+        ? `${original.answer}\n\nAdditional evidence:\n${clarification.trim()}`
+        : original.answer;
+    if (reviewAnswer.length > 13000) {
+      setError(
+        "This review is too long. Use a targeted follow-up instead; your text is kept.",
+      );
+      return;
+    }
+    const reason = `${challengeKinds[challengeKind]} ${challengeReason}`
+      .trim()
+      .slice(0, 1000);
+    lock.current = true;
+    setPending(true);
+    setError("");
+    setStatus("Reconsidering the evidence against the original criteria…");
+    logEvent("challenge", challengeKind, reason, challengeTarget);
+    try {
+      let evidence: Evidence;
+      if (session.mode === "demo")
+        evidence = demoReview(original, dimension, challengeKind, reason);
+      else {
+        const response = await fetch("/api/assess", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(55000),
+          body: JSON.stringify({
+            topicId: t.id,
+            learningPlan: session.learningPlan,
+            answer: reviewAnswer,
+            reviewedNotes: original.reviewedNotes,
+            challengeDimension: dimension,
+            challengeReason: reason,
+            review: {
+              kind: challengeKind,
+              originalAnswer: original.answer,
+              originalWasFollowup:
+                originalActivity.question === t.followups[dimension].question,
+              clarification:
+                challengeKind === "evidence" ? clarification.trim() : "",
+              previous: original.assessments.find(
+                (f) => f.dimension === dimension,
+              ),
+            },
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new RequestFailure(result);
+        evidence = {
+          ...validateAssessment(
+            result,
+            reviewAnswer,
+            [dimension],
+            [
+              original.answer,
+              challengeKind === "evidence" ? clarification.trim() : "",
+            ],
+          ),
+          id: crypto.randomUUID(),
+          topicId: t.id,
+          answer: reviewAnswer,
+          reviewedNotes: original.reviewedNotes,
+          createdAt: new Date().toISOString(),
+          source: "openai",
+          model: result.model,
+          promptVersion: result.promptVersion,
+          question: originalActivity.question,
+          criteria: originalActivity.criteria,
+          reviewOf: original.id,
+          reviewKind: challengeKind,
+          clarification:
+            challengeKind === "evidence" ? clarification.trim() : undefined,
+          challengeDimension: dimension,
+          challengeReason: reason,
+        };
+      }
+      setSession((s) => appendEvidence(s, evidence));
+      setChallengeTarget(null);
+      recovered("review");
+      setStatus(
+        "Review complete. The current finding and its history are in the understanding panel.",
+      );
+      requestAnimationFrame(() =>
+        document.getElementById(`finding-${t.id}-${dimension}`)?.focus(),
+      );
+    } catch (err) {
+      recover(
+        "review",
+        err instanceof Error && err.name === "TimeoutError"
+          ? "Review took too long. Your work is kept; retry when ready."
+          : err instanceof RequestFailure
+            ? err.message
+            : "The service returned an incomplete result or could not be reached. Your work is kept; please retry.",
+        err,
+      );
+    } finally {
+      lock.current = false;
+      setPending(false);
+    }
+  }
+
+  async function submit(event?: React.FormEvent) {
+    event?.preventDefault();
     if (
       lock.current ||
       !ready ||
+      challengeTarget ||
       !topic ||
       !activity ||
       (session.mode === "live" && answer.trim().length < 2)
@@ -286,6 +562,11 @@ export default function LearningApp() {
     lock.current = true;
     setPending(true);
     setError("");
+    setStatus(
+      session.mode === "demo"
+        ? "Preparing authored sample feedback…"
+        : "Assessing the evidence in your answer…",
+    );
     try {
       let evidence: Evidence;
       if (session.mode === "demo")
@@ -313,11 +594,7 @@ export default function LearningApp() {
           signal: AbortSignal.timeout(55000),
         });
         const result = await response.json();
-        if (!response.ok)
-          throw new Error(
-            result.error ||
-              "Assessment failed. Your answer is still here; try again.",
-          );
+        if (!response.ok) throw new RequestFailure(result);
         evidence = {
           ...validateAssessment(result, answer.trim(), activity.dimensions),
           id: crypto.randomUUID(),
@@ -327,19 +604,43 @@ export default function LearningApp() {
           reviewedNotes,
           source: "openai",
           model: result.model,
+          promptVersion: result.promptVersion,
+          question: activity.question,
+          criteria: activity.criteria,
           ...(challenge
             ? {
                 challengeDimension: challenge.dimension,
                 challengeReason: challenge.reason,
+                reviewOf: challenge.reviewOf,
+                reviewKind: "followup",
               }
             : {}),
         };
       }
-      setSession((s) => ({
-        ...s,
-        evidence: [...s.evidence, evidence],
-        activeChallenge: undefined,
-      }));
+      evidence = {
+        ...evidence,
+        reviewedNotes: evidence.reviewedNotes || reviewedNotes,
+        ...(challenge
+          ? { reviewOf: challenge.reviewOf, reviewKind: "followup" as const }
+          : {}),
+      };
+      setSession((s) => appendEvidence(s, evidence));
+      recovered("answer");
+      const newCompleted = completed + (challenge ? 0 : 1);
+      setStatus(
+        challenge
+          ? "Follow-up assessed. Inspect the finding and its history in the understanding panel."
+          : newCompleted === 3
+            ? "Three activities complete. This is limited evidence, not proof of mastery. Inspect or challenge the findings."
+            : "Assessment ready. Inspect its evidence in the understanding panel.",
+      );
+      requestAnimationFrame(() =>
+        document
+          .getElementById(
+            `finding-${evidence.topicId}-${evidence.assessments[0].dimension}`,
+          )
+          ?.focus(),
+      );
       setDrafts((d) => {
         const next = { ...d };
         delete next[draftKey];
@@ -347,12 +648,14 @@ export default function LearningApp() {
         return next;
       });
     } catch (err) {
-      setError(
+      recover(
+        "answer",
         err instanceof Error && err.name === "TimeoutError"
-          ? "The assessment timed out. Your answer is still here; try again."
-          : err instanceof Error
+          ? "The assessment timed out. Your answer is kept; retry when ready."
+          : err instanceof RequestFailure
             ? err.message
-            : "Could not connect. Your answer is still here.",
+            : "The service returned an incomplete result or could not be reached. Your work is kept; please retry.",
+        err,
       );
     } finally {
       lock.current = false;
@@ -406,8 +709,8 @@ export default function LearningApp() {
         </p>
       ) : configured === false ? (
         <p className="notice">
-          Discussing your own topic needs an OpenAI key on the server. The LLM
-          example demonstrates the MVP without a key.
+          Live learning is currently unavailable. Explore the LLM example while
+          keeping your topic draft.
         </p>
       ) : null}
 
@@ -463,17 +766,18 @@ export default function LearningApp() {
             )}
             {session.evidence.map((entry) => {
               const t = topics.find((t) => t.id === entry.topicId)!;
-              const question = getActivity(
-                t,
-                entry.challengeDimension,
-              ).question;
+              const question =
+                entry.question ??
+                getActivity(t, entry.challengeDimension).question;
               return (
                 <div className="exchange" key={entry.id}>
                   <div className="message assistant">
                     <strong>
-                      {entry.challengeDimension
-                        ? `Follow-up: ${dimensionLabels[entry.challengeDimension]}`
-                        : t.title}
+                      {entry.reviewKind && entry.reviewKind !== "followup"
+                        ? "Review of original evidence"
+                        : entry.challengeDimension
+                          ? `Follow-up: ${dimensionLabels[entry.challengeDimension]}`
+                          : t.title}
                     </strong>
                     {entry.challengeReason && (
                       <p className="challenge-context">
@@ -481,12 +785,25 @@ export default function LearningApp() {
                       </p>
                     )}
                     <p>{question}</p>
+                    <details>
+                      <summary>What this checks</summary>
+                      <p>
+                        {entry.criteria ??
+                          getActivity(t, entry.challengeDimension).criteria}
+                      </p>
+                    </details>
                   </div>
                   <div className="message learner">
                     <strong>
                       {entry.source === "demo" ? "Sample learner" : "You"}
                     </strong>
                     <p>{entry.answer}</p>
+                    {entry.clarification && (
+                      <small>
+                        Review includes additional evidence. The original answer
+                        remains above in the conversation and history.
+                      </small>
+                    )}
                   </div>
                   <div className="message assistant">
                     <strong>
@@ -516,37 +833,7 @@ export default function LearningApp() {
                 </div>
               );
             })}
-            {challengeTarget ? (
-              <div className="challenge-form">
-                <h3>What feels off?</h3>
-                <p>
-                  Challenge the{" "}
-                  {dimensionLabels[challengeTarget.dimension].toLowerCase()}{" "}
-                  assessment for{" "}
-                  {topics.find((t) => t.id === challengeTarget.topicId)?.title}.
-                  New evidence can raise, lower, or leave the assessment
-                  unchanged.
-                </p>
-                <label htmlFor="challenge-reason">Your perspective</label>
-                <textarea
-                  id="challenge-reason"
-                  maxLength={1000}
-                  value={challengeReason}
-                  onChange={(e) => setChallengeReason(e.target.value)}
-                />
-                <div className="actions">
-                  <button
-                    disabled={!challengeReason.trim()}
-                    onClick={beginChallenge}
-                  >
-                    Ask a follow-up
-                  </button>
-                  <button onClick={() => setChallengeTarget(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : isSetup ? null : topic && activity ? (
+            {isSetup ? null : topic && activity ? (
               <div className="message assistant current-question">
                 <strong>
                   {challenge
@@ -559,14 +846,26 @@ export default function LearningApp() {
                   </p>
                 )}
                 <p>{activity.question}</p>
+                <small>
+                  Updates:{" "}
+                  {activity.dimensions
+                    .map((d) => dimensionLabels[d])
+                    .join(", ")}{" "}
+                  for {topic.title} in the understanding panel.
+                </small>
+                <details>
+                  <summary>What this checks</summary>
+                  <p>{activity.criteria}</p>
+                </details>
               </div>
             ) : (
               <div className="message assistant">
                 <strong>The three activities are complete.</strong>
                 <p>
                   Look at the understanding panel. Does an assessment feel
-                  wrong? Challenge one and answer a follow-up. This is evidence
-                  from a short session, not a final measure of your ability.
+                  wrong? Request a review, add evidence, or clarify a question.
+                  This is evidence from a short session, not a final measure of
+                  your ability.
                 </p>
               </div>
             )}
@@ -581,6 +880,7 @@ export default function LearningApp() {
                   : "What would you like to learn?"}
               </label>
               <textarea
+                ref={composerRef}
                 id="topic-request"
                 maxLength={2000}
                 disabled={!ready || pending}
@@ -614,13 +914,20 @@ export default function LearningApp() {
               </div>
             </form>
           )}
-          {!challengeTarget && topic && activity && (
+          {topic && activity && (
             <form className="composer" onSubmit={submit}>
               <details
+                inert={pending || Boolean(challengeTarget)}
                 key={draftKey}
                 onToggle={(e) => {
-                  if (e.currentTarget.open)
+                  if (e.currentTarget.open) {
                     setDrafts((d) => ({ ...d, [`notes-${draftKey}`]: "true" }));
+                    if (!reviewedNotes)
+                      logEvent("reminder", "opened concept notes", undefined, {
+                        topicId: topic.id,
+                        dimension: challenge?.dimension,
+                      });
+                  }
                 }}
               >
                 <summary>Need a short concept reminder?</summary>
@@ -634,10 +941,11 @@ export default function LearningApp() {
                   : "Your response"}
               </label>
               <textarea
+                ref={composerRef}
                 id="answer"
                 placeholder="Explain your thinking…"
                 maxLength={6000}
-                disabled={!ready || pending}
+                disabled={!ready || pending || Boolean(challengeTarget)}
                 readOnly={session.mode === "demo"}
                 value={session.mode === "demo" ? activity.example : answer}
                 onChange={(e) =>
@@ -655,6 +963,7 @@ export default function LearningApp() {
                   disabled={
                     !ready ||
                     pending ||
+                    Boolean(challengeTarget) ||
                     (session.mode === "live" && answer.trim().length < 2)
                   }
                 >
@@ -671,7 +980,12 @@ export default function LearningApp() {
                   className="plain-button"
                   disabled={pending}
                   onClick={() => {
+                    logEvent("cancel", "followup", challenge.reason, challenge);
                     setSession((s) => ({ ...s, activeChallenge: undefined }));
+                    setStatus(
+                      "Follow-up cancelled. Your draft and the original assessment are kept.",
+                    );
+                    setRetryAction(null);
                     setError("");
                   }}
                 >
@@ -683,10 +997,41 @@ export default function LearningApp() {
               </div>
             </form>
           )}
+          <p className="request-status" role="status" aria-live="polite">
+            {status ||
+              (!isSetup && !topic
+                ? "Three activities complete. This is limited evidence, not proof of mastery."
+                : "")}
+          </p>
           {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
+            <div
+              role="alert"
+              className="error"
+              id="request-error"
+              tabIndex={-1}
+            >
+              <p>{error}</p>
+              {diagnosticId && <small>Support reference: {diagnosticId}</small>}
+              <div className="actions">
+                <button
+                  disabled={pending || !retryAction}
+                  onClick={() => {
+                    logEvent("retry", retryAction ?? "request");
+                    if (retryAction === "setup") void submitTopic();
+                    else if (retryAction === "review") void reviewChallenge();
+                    else void submit();
+                  }}
+                >
+                  Retry this step
+                </button>
+                <button
+                  disabled={pending}
+                  onClick={() => replaceSession("demo")}
+                >
+                  Explore LLM example
+                </button>
+              </div>
+            </div>
           )}
         </section>
 
@@ -694,7 +1039,8 @@ export default function LearningApp() {
           <h2>What the AI thinks so far</h2>
           <p className="panel-intro">
             Provisional findings from your responses. Missing evidence does not
-            mean missing ability.
+            mean missing ability. Explanations help inspection; they do not
+            guarantee correctness.
           </p>
           {isSetup && (
             <p className="empty-model">
@@ -716,17 +1062,25 @@ export default function LearningApp() {
                   ? `${finding.evidence.id}-${dimension}`
                   : "";
                 const agreed = session.agreements.includes(agreementKey);
-                const previous = finding?.evidence.challengeDimension
-                  ? currentAssessment(
-                      session.evidence.filter(
-                        (e) => e.id !== finding.evidence.id,
-                      ),
-                      t.id,
-                      dimension,
-                    )
-                  : null;
+                const history = assessmentHistory(
+                  session.evidence,
+                  t.id,
+                  dimension,
+                );
+                const previous = history.at(-2)?.finding;
+                const latest =
+                  finding?.evidence.id === session.evidence.at(-1)?.id;
+                const targetOpen =
+                  challengeTarget?.topicId === t.id &&
+                  challengeTarget.dimension === dimension;
+                const challengeDraftPrefix = `challenge-${session.mode}-${finding?.evidence.id}-${dimension}`;
                 return (
-                  <div className="finding" key={dimension}>
+                  <div
+                    className={`finding ${latest ? "latest-finding" : ""}`}
+                    key={dimension}
+                    id={`finding-${t.id}-${dimension}`}
+                    tabIndex={-1}
+                  >
                     <div className="finding-title">
                       <span>{dimensionLabels[dimension]}</span>
                       <span
@@ -735,37 +1089,75 @@ export default function LearningApp() {
                         {statusLabels[finding?.status ?? "unassessed"]}
                       </span>
                     </div>
+                    {topic?.id === t.id &&
+                      activity?.dimensions.includes(dimension) && (
+                        <small>Current activity checks this dimension.</small>
+                      )}
                     {finding ? (
-                      <details>
-                        <summary>Why this assessment?</summary>
-                        <p>{finding.reason}</p>
-                        {finding.quote && (
-                          <blockquote>{finding.quote}</blockquote>
-                        )}
-                        <p>
-                          <strong>Next step:</strong> {finding.nextStep}
-                        </p>
-                        {previous && (
+                      <>
+                        {latest && (
                           <p className="revision">
-                            Follow-up changed the assessment from{" "}
-                            {statusLabels[previous.status].toLowerCase()} to{" "}
-                            {statusLabels[finding.status].toLowerCase()}.
+                            <strong>
+                              Latest finding
+                              {previous
+                                ? previous.status === finding.status
+                                  ? " · reviewed, unchanged"
+                                  : " · assessment revised"
+                                : " · first evidence"}
+                            </strong>
                           </p>
                         )}
-                        <div className="actions">
+                        <details>
+                          <summary>Why this assessment?</summary>
+                          <p>
+                            <strong>Criterion:</strong>{" "}
+                            {finding.evidence.criteria ??
+                              getActivity(
+                                t,
+                                finding.evidence.challengeDimension,
+                              ).criteria}
+                          </p>
+                          <p>
+                            <strong>Reason:</strong> {finding.reason}
+                          </p>
+                          <p>
+                            <strong>Evidence type:</strong>{" "}
+                            {evidenceTypeLabels[finding.evidenceType]}
+                          </p>
+                          {finding.quote ? (
+                            <blockquote>{finding.quote}</blockquote>
+                          ) : (
+                            <p>
+                              No reliable quotation supports a substantive
+                              judgment.
+                            </p>
+                          )}
+                          <p>
+                            <strong>Missing or unclear:</strong> {finding.gap}
+                          </p>
+                          <p>
+                            <strong>Next step:</strong> {finding.nextStep}
+                          </p>
+                          <small>
+                            {finding.evidence.reviewedNotes
+                              ? "Concept reminder used. This is assisted practice."
+                              : "No concept reminder recorded for this attempt."}
+                          </small>
+                        </details>
+                        <div className="actions finding-actions">
                           <button
-                            disabled={
-                              pending ||
-                              agreed ||
-                              Boolean(challengeTarget) ||
-                              Boolean(challenge)
-                            }
-                            onClick={() =>
-                              setSession((s) => ({
-                                ...s,
-                                agreements: [...s.agreements, agreementKey],
-                              }))
-                            }
+                            disabled={pending || agreed}
+                            onClick={() => {
+                              setSession((s) =>
+                                recordAgreement(s, agreementKey),
+                              );
+                              logEvent(
+                                "agreement",
+                                "marked fair",
+                                agreementKey,
+                                { topicId: t.id, dimension },
+                              );
+                            }}
                           >
                             {agreed ? "Marked as fair" : "This seems fair"}
                           </button>
@@ -775,16 +1167,282 @@ export default function LearningApp() {
                               Boolean(challengeTarget) ||
                               Boolean(challenge)
                             }
-                            onClick={() => {
-                              setChallengeTarget({ topicId: t.id, dimension });
-                              setChallengeReason("");
+                            onClick={(event) => {
+                              challengeButtonRef.current = event.currentTarget;
+                              setChallengeTarget({
+                                topicId: t.id,
+                                dimension,
+                                evidenceId: finding.evidence.id,
+                              });
+                              setChallengeReason(
+                                drafts[`${challengeDraftPrefix}-reason`] ?? "",
+                              );
+                              setClarification(
+                                drafts[`${challengeDraftPrefix}-evidence`] ??
+                                  "",
+                              );
+                              setChallengeKind(
+                                (drafts[
+                                  `${challengeDraftPrefix}-kind`
+                                ] as ChallengeKind) || "misread",
+                              );
                               setError("");
+                              setRetryAction(null);
+                              requestAnimationFrame(() =>
+                                document
+                                  .getElementById("challenge-kind")
+                                  ?.focus(),
+                              );
                             }}
                           >
                             Challenge this
                           </button>
                         </div>
-                      </details>
+                        {targetOpen && (
+                          <div
+                            className="challenge-form"
+                            role="region"
+                            aria-label="Review this assessment"
+                          >
+                            <h3>
+                              Review {t.title}: {dimensionLabels[dimension]}
+                            </h3>
+                            <p>
+                              Current finding: {statusLabels[finding.status]}.
+                              Review may change it or leave it unchanged. The
+                              original evidence stays available.
+                            </p>
+                            <label htmlFor="challenge-kind">
+                              Reason for disagreement
+                            </label>
+                            <select
+                              id="challenge-kind"
+                              disabled={pending}
+                              value={challengeKind}
+                              onChange={(event) => {
+                                const value = event.target
+                                  .value as ChallengeKind;
+                                setChallengeKind(value);
+                                setDrafts((d) => ({
+                                  ...d,
+                                  [`${challengeDraftPrefix}-kind`]: value,
+                                }));
+                              }}
+                            >
+                              {Object.entries(challengeKinds).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                            <label htmlFor="challenge-reason">
+                              Your perspective (optional)
+                            </label>
+                            <textarea
+                              id="challenge-reason"
+                              disabled={pending}
+                              maxLength={1000}
+                              value={challengeReason}
+                              onChange={(event) => {
+                                setChallengeReason(event.target.value);
+                                setDrafts((d) => ({
+                                  ...d,
+                                  [`${challengeDraftPrefix}-reason`]:
+                                    event.target.value,
+                                }));
+                              }}
+                            />
+                            {challengeKind === "misread" && (
+                              <p>
+                                We will reconsider your existing answer against
+                                the same question and criteria. No new answer is
+                                required.
+                              </p>
+                            )}
+                            {challengeKind === "evidence" && (
+                              <>
+                                <label htmlFor="additional-evidence">
+                                  {session.mode === "demo"
+                                    ? "Authored clarification (read-only)"
+                                    : "Add evidence or a clarification (optional)"}
+                                </label>
+                                <textarea
+                                  id="additional-evidence"
+                                  disabled={pending}
+                                  maxLength={6000}
+                                  readOnly={session.mode === "demo"}
+                                  value={
+                                    session.mode === "demo"
+                                      ? getActivity(
+                                          t,
+                                          finding.evidence.question ===
+                                            t.followups[dimension].question
+                                            ? dimension
+                                            : undefined,
+                                        ).example
+                                      : clarification
+                                  }
+                                  onChange={(event) => {
+                                    setClarification(event.target.value);
+                                    setDrafts((d) => ({
+                                      ...d,
+                                      [`${challengeDraftPrefix}-evidence`]:
+                                        event.target.value,
+                                    }));
+                                  }}
+                                />
+                                <p>
+                                  Add evidence to the original answer, or choose
+                                  a targeted follow-up.
+                                </p>
+                              </>
+                            )}
+                            {challengeKind === "unclear" && (
+                              <div className="clarification">
+                                <p>
+                                  <strong>The original question:</strong>{" "}
+                                  {finding.evidence.question ??
+                                    getActivity(
+                                      t,
+                                      finding.evidence.challengeDimension,
+                                    ).question}
+                                </p>
+                                <p>
+                                  <strong>What to demonstrate:</strong>{" "}
+                                  {finding.evidence.criteria ??
+                                    getActivity(
+                                      t,
+                                      finding.evidence.challengeDimension,
+                                    ).criteria}
+                                </p>
+                                <p>
+                                  This restates the existing criteria without
+                                  changing them. No new attempt is needed to
+                                  keep your finding. A targeted follow-up is a
+                                  different question and needs a new answer; it
+                                  reviews only this dimension.
+                                </p>
+                              </div>
+                            )}
+                            <div className="actions">
+                              {challengeKind !== "unclear" && (
+                                <button
+                                  disabled={pending}
+                                  onClick={() => void reviewChallenge()}
+                                >
+                                  {pending
+                                    ? "Reviewing…"
+                                    : challengeKind === "misread"
+                                      ? "Reconsider my answer"
+                                      : "Review added evidence"}
+                                </button>
+                              )}
+                              {challengeKind !== "misread" && (
+                                <button
+                                  disabled={pending}
+                                  onClick={beginChallenge}
+                                >
+                                  Try a targeted follow-up
+                                </button>
+                              )}
+                              {challengeKind === "unclear" && (
+                                <button
+                                  disabled={pending}
+                                  onClick={() => {
+                                    logEvent(
+                                      "clarification",
+                                      "restated original question and criteria; no new attempt",
+                                      `${challengeKinds.unclear} ${challengeReason}`,
+                                      challengeTarget,
+                                    );
+                                    setStatus(
+                                      "Question and criteria clarified. The assessment stays unchanged; no new answer is required.",
+                                    );
+                                    setChallengeTarget(null);
+                                    requestAnimationFrame(() =>
+                                      challengeButtonRef.current?.focus(),
+                                    );
+                                  }}
+                                >
+                                  Keep assessment and return
+                                </button>
+                              )}
+                              <button
+                                disabled={pending}
+                                onClick={closeChallenge}
+                              >
+                                Cancel review
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        <details className="history">
+                          <summary>
+                            Assessment history ({history.length})
+                          </summary>
+                          <ol>
+                            {history.map(({ entry, finding: item }, index) => {
+                              const before = history[index - 1]?.finding;
+                              return (
+                                <li key={entry.id}>
+                                  <p>
+                                    <strong>
+                                      {index === history.length - 1
+                                        ? "Current"
+                                        : `Earlier attempt ${index + 1}`}
+                                      :
+                                    </strong>{" "}
+                                    {before
+                                      ? `${statusLabels[before.status]} → `
+                                      : "Not assessed → "}
+                                    {statusLabels[item.status]}
+                                    {before && before.status === item.status
+                                      ? " (unchanged)"
+                                      : ""}
+                                  </p>
+                                  <p>
+                                    <strong>Prompted by:</strong>{" "}
+                                    {entry.challengeReason ||
+                                      "Initial diagnostic response"}
+                                  </p>
+                                  <p>
+                                    <strong>Criterion:</strong>{" "}
+                                    {entry.criteria ??
+                                      getActivity(t, entry.challengeDimension)
+                                        .criteria}
+                                  </p>
+                                  <p>
+                                    <strong>
+                                      {entry.reviewKind === "misread"
+                                        ? "Reconsidered evidence"
+                                        : "Evidence"}
+                                      :
+                                    </strong>
+                                  </p>
+                                  {item.quote ? (
+                                    <blockquote>{item.quote}</blockquote>
+                                  ) : (
+                                    <p>No reliable evidence excerpt.</p>
+                                  )}
+                                  <p>{item.reason}</p>
+                                  <small>
+                                    {entry.reviewedNotes
+                                      ? "Concept reminder used; assisted response."
+                                      : "No concept reminder recorded."}{" "}
+                                    {entry.source === "demo"
+                                      ? "Authored sample."
+                                      : `Live AI · ${entry.model}`}{" "}
+                                    {entry.promptVersion ||
+                                      "Earlier prompt version not recorded."}
+                                  </small>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        </details>
+                      </>
                     ) : (
                       <p className="unassessed-note">
                         No response collected yet.

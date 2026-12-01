@@ -15,7 +15,7 @@ The purpose is to evaluate whether a learner can understand, inspect, and correc
 3. Open the assessment and explain what its evidence and uncertainty mean. Ask whether “not assessed” suggests inability to them.
 4. Complete the remaining two activities in the same conversation. They may use notes; ask how they interpret the notes-use indicator.
 5. Find one assessment they disagree with, including a possible overestimation. Challenge its specific dimension and explain their disagreement.
-6. Answer the targeted follow-up. Inspect the new finding in the panel and the original response in the conversation. Ask whether the change feels justified.
+6. Try a misreading review without another answer, an added-evidence clarification, and an unclear-question clarification that keeps the finding. Use a targeted follow-up only when useful. Inspect per-dimension history and ask whether a changed or unchanged finding feels justified. Check cancellation and retry without lost work.
 7. Open **Explore LLM example** and return with **Back to my topic**. Check that their own session is preserved. The example can also demonstrate the interaction before trying a custom topic, but authored feedback does not test the real model's quality.
 8. Export the session if they agree. Record their comments separately; the app does not automatically send a researcher any participant data.
 
@@ -31,7 +31,7 @@ The purpose is to evaluate whether a learner can understand, inspect, and correc
 
 ## Live model checks
 
-Run these after adding your key. Automated tests validate the application mechanics, not these pedagogical outcomes.
+Use the independently authored bounded recursion fixture in `tests/fixtures/recursion.json` as a starting point. Keep expected judgments separate from actual outputs. Run these after adding your key. Automated tests validate the application mechanics, not these pedagogical outcomes.
 
 | Input or action                                       | Desired behavior                                                       |
 | ----------------------------------------------------- | ---------------------------------------------------------------------- |

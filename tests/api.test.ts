@@ -69,7 +69,10 @@ test("missing API key returns an explicit setup error without fabricating feedba
     );
     assert.equal(result.status, 503);
     const json = await result.json();
-    assert.match(json.error, /OPENAI_API_KEY/);
+    assert.match(json.error, /work is kept/);
+    assert.equal(json.code, "service_unavailable");
+    assert.ok(json.diagnosticId);
+    assert.doesNotMatch(json.error, /OPENAI_API_KEY|billing|permissions/);
     assert.equal(json.assessments, undefined);
   } finally {
     if (saved === undefined) delete process.env.OPENAI_API_KEY;

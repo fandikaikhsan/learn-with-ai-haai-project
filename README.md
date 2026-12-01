@@ -14,7 +14,7 @@ The main entry point asks **what the learner wants to learn**. OpenAI can ask on
 2. **Work through a problem:** calculate distances in a toy embedding space and interpret them.
 3. **Apply:** propose a reliable workflow when an LLM invents a citation.
 
-The interface is a single conversation with a small understanding panel. Findings distinguish evidence of understanding, developing understanding, insufficient evidence, and not assessed. The learner can inspect the reason and an exact excerpt, record agreement, or challenge a specific finding. A follow-up can raise, lower, or leave it unchanged; earlier responses remain in the conversation.
+The interface is a single conversation with a small understanding panel. Findings distinguish evidence of understanding, developing understanding, insufficient evidence, and not assessed. The learner can open **What this checks** before answering, inspect exact evidence and remaining gaps, record agreement, and challenge a specific finding. A review can reconsider the original answer, accept additional evidence, or clarify the task without requiring another quiz. Optional follow-ups update only their dimension. Earlier findings stay available in per-dimension history. Ambiguous responses can be **Unable to assess** rather than being treated as low ability.
 
 The UI uses basic styling and system fonts. Topic selection and clarification happen in the same conversation as the understanding checks.
 
@@ -50,7 +50,7 @@ npm run dev
 
 Open the localhost URL printed by Next.js. Restart after changing the key. The key stays on the server; never prefix it with `NEXT_PUBLIC_` or commit `.env.local`.
 
-Without a key, use **Explore LLM example**. It loads two sample responses and leaves the third activity to demonstrate. Example answers are read-only and assessments are authored fixtures; no API calls are made. Open an assessment to inspect its evidence, record agreement, or challenge it and answer a sample follow-up. **Back to my topic** restores your own topic, setup conversation, and drafts; the example does not replace them. Starting a new topic clears the active learning session after confirmation when work is present.
+Without a key, use **Explore LLM example**. It loads two sample responses and leaves the third activity to demonstrate. Example answers are read-only and assessments are authored fixtures; no API calls are made. Open an assessment to inspect its evidence, record agreement, or challenge it. Try **You misread my answer** for an authored unchanged review or **I want to add evidence** for an authored clarification. A targeted sample follow-up is optional. The example resumes its saved progress when reopened. **Back to my topic** restores your own topic, setup conversation, and drafts; the example does not replace them. Starting a new topic clears the active learning session after confirmation when work is present.
 
 ## Deploy to Vercel
 
@@ -62,31 +62,36 @@ Generated activities and rubrics are signed on the server, and the assessment en
 
 ## Implementation
 
-| File                          | Purpose                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `components/learning-app.tsx` | Single conversation, evidence panel, challenge flow, browser persistence |
-| `lib/curriculum.ts`           | Curated LLM example questions, notes, rubrics, and follow-ups            |
-| `lib/learning-plan.ts`        | Custom-topic plan schema and activity conversion                         |
-| `lib/plan-signature.ts`       | Server signing and verification of generated plans                       |
-| `app/api/plan/route.ts`       | Topic clarification and a bounded three-activity plan                    |
-| `lib/prompts.ts`              | Topic-setup and evaluator prompts                                        |
-| `lib/model.ts`                | Assessment schema, exact-excerpt validation, update rule                 |
-| `app/api/assess/route.ts`     | Server validation and OpenAI evaluation                                  |
-| `lib/demo.ts`                 | Authored example responses and assessments                               |
+| File                          | Purpose                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `components/learning-app.tsx` | Single conversation, evidence panel, challenge flow, browser persistence              |
+| `lib/curriculum.ts`           | Curated LLM example questions, notes, rubrics, and follow-ups                         |
+| `lib/learning-plan.ts`        | Custom-topic plan schema and activity conversion                                      |
+| `lib/plan-signature.ts`       | Server signing and verification of generated plans                                    |
+| `app/api/plan/route.ts`       | Topic clarification and a bounded three-activity plan                                 |
+| `lib/ai-server.ts`            | Shared server configuration, prompt versions, and credential-safe failure diagnostics |
+| `lib/prompts.ts`              | Topic-setup and evaluator prompts                                                     |
+| `lib/model.ts`                | Assessment schema, exact-excerpt validation, update rule                              |
+| `app/api/assess/route.ts`     | Server validation and OpenAI evaluation                                               |
+| `lib/demo.ts`                 | Authored example responses and assessments                                            |
 
-Only tested dimensions receive findings. A follow-up replaces the current finding for its specific dimension using the newest evidence. Agreement does not alter an AI assessment. This simple rule is inspectable, not a statistical or validated ability model.
+Only tested dimensions receive findings. A review or follow-up appends a finding for its specific dimension; the newest finding is current and earlier findings remain inspectable. Agreement does not alter an AI assessment. This simple rule is inspectable, not a statistical or validated ability model.
 
 ## Data and validation
 
-Custom-topic progress is saved under `understand-topic-session-v1`, the example under `understand-topic-example-v1`, and drafts under `understand-topic-drafts-v1`. Earlier prototype storage is left untouched. The app has no accounts, shared database, or analytics. Clearing browser data removes progress; exports contain the current topic plan, setup conversation, responses, findings, and challenge reasons. Use a fresh session between pilot participants.
+Custom-topic progress is saved under `understand-topic-session-v1`, the example under `understand-topic-example-v1`, and drafts under `understand-topic-drafts-v1`. Earlier prototype storage is left untouched. The app has no accounts, shared database, or analytics. Clearing browser data removes progress; exports contain mode, activities/criteria, setup conversation, responses, findings, review links and history, challenge reasons, reminder use, failure/recovery events, and available model/prompt versions. Sample exports omit live drafts. Earlier version-1 sessions remain readable; new fields absent from older findings are labeled as unrecorded. Use a fresh session between pilot participants.
 
-In live mode, topic-setup messages go to OpenAI to narrow the topic and generate activities. Assessment requests send the current answer, challenge reason, and notes-use indication with the signed question, rubric, and notes. Prior assessed response history is not sent. Requests use `store: false`; consult [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data) for provider-side handling. In example mode, no OpenAI requests are sent.
+In live mode, topic-setup messages go to OpenAI to narrow the topic and generate activities. Assessment requests send the current answer, challenge reason, and notes-use indication with the signed question, learner-visible criteria, and notes. Reconsideration sends the original answer and selected prior finding; additional-evidence review also sends the clarification. Other response history is not sent. Requests use `store: false`; consult [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data) for provider-side handling. In example mode, no OpenAI requests are sent.
 
 ```sh
 npm test
 npm run typecheck
 npm run build
+npx playwright install chromium
+npm run test:browser
 ```
+
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` to use an installed Chrome. Browser tests start a production server with an empty key and use mocked live responses; they never call OpenAI. `npm run diagnose:ai` checks actual connectivity when a key is configured (one small API request), or names the exact missing setting. See [docs/VALIDATION.md](docs/VALIDATION.md) for the failure investigation, observed checks, bounded evaluation fixture, and unverified live path.
 
 Checks cover evidence validation, challenge isolation, downward revisions, request validation, missing-key behavior, three-activity scope, signed-plan integrity, and a mocked flow covering topic clarification, generation, assessment, and reload. The mocked integration test exercises the actual OpenAI SDK with a simulated transport and no real API calls. These checks do not establish the quality of generated teaching material or live AI judgments, or demonstrate that learning occurred. Those remain pilot questions.
 

@@ -1,4 +1,9 @@
-import OpenAI from "openai";
+import {
+  aiClient,
+  aiConfiguration,
+  aiFailure,
+  PLAN_PROMPT_VERSION,
+} from "@/lib/ai-server";
 import { zodTextFormat } from "openai/helpers/zod";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -32,19 +37,12 @@ export async function POST(request: Request) {
       ? error
       : reply("Please describe your topic in 2,000 characters or fewer.", 400);
   }
-  if (!process.env.OPENAI_API_KEY)
-    return reply(
-      "Add OPENAI_API_KEY to the server environment to discuss your own topic. The LLM example works without a key.",
-      503,
-    );
+  const config = aiConfiguration();
+  if (!config.apiKey) return aiFailure("plan", "missing_key");
   try {
-    const client = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 45000,
-      maxRetries: 0,
-    });
+    const client = aiClient();
     const response = await client.responses.parse({
-      model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+      model: config.model,
       store: false,
       max_output_tokens: 5500,
       input: [
@@ -65,10 +63,7 @@ export async function POST(request: Request) {
       response.status !== "completed" ||
       Boolean(result.plan) === Boolean(result.clarification)
     )
-      return reply(
-        "The topic setup was incomplete. Your message is kept; please try again.",
-        502,
-      );
+      throw new Error("Incomplete setup output");
     if (result.clarification && input.messages.length >= 3)
       return reply(
         "The topic could not be narrowed yet. Please start again with a specific educational topic and goal.",
@@ -76,34 +71,17 @@ export async function POST(request: Request) {
       );
     return NextResponse.json(
       {
+        model: response.model,
+        promptVersion: PLAN_PROMPT_VERSION,
         message: result.message,
         clarification: result.clarification,
         learningPlan: result.plan
-          ? signPlan(
-              result.plan,
-              process.env.PLAN_SIGNING_SECRET || process.env.OPENAI_API_KEY,
-            )
+          ? signPlan(result.plan, config.signingSecret!)
           : null,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    if (error instanceof OpenAI.APIError && error.status === 429)
-      return reply(
-        "OpenAI is rate limited or its quota is exhausted. Please try later or check API billing.",
-        429,
-      );
-    if (
-      error instanceof OpenAI.APIError &&
-      (error.status === 401 || error.status === 403 || error.status === 404)
-    )
-      return reply(
-        "Check the server's OpenAI key, model name, and project permissions.",
-        503,
-      );
-    return reply(
-      "The short learning check could not be prepared. Your topic is still here; please try again.",
-      502,
-    );
+    return aiFailure("plan", error);
   }
 }
