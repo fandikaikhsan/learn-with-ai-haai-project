@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Understanding Model — MVP",
+  title: "Understanding Model — Learn, inspect, correct",
   description:
-    "Learn how language models work. Explore, inspect, and challenge an AI's model of your understanding.",
+    "Learn through focused activities. Inspect the evidence behind provisional AI assessments and correct them when they feel wrong.",
 };
 
 export default function RootLayout({

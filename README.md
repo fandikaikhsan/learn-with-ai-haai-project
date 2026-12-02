@@ -30,7 +30,7 @@ The milestone is a complete interaction tested with at least one learner. That p
 
 ## Run locally
 
-Use Node.js 22 or newer.
+Use Node.js 22.12 or newer (including the browser accessibility checks).
 
 ```sh
 npm ci

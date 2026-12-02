@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Development workflow
+
+During UI iteration, skip tests, type checks, production builds, browser automation, and verification runs unless the user explicitly requests them or asks to prepare for production deployment. This is the user's preference for faster iteration. Keep the existing local development workflow available, and clearly state when a change has not been tested.

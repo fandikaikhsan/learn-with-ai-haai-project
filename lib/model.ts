@@ -84,6 +84,7 @@ const eventSchema = z.object({
     "clarification",
     "agreement",
     "reminder",
+    "continue",
   ]),
   action: z.string().max(120),
   topicId: z.string().optional(),
@@ -100,6 +101,7 @@ export type Session = {
   setupMessages?: SetupMessage[];
   planMetadata?: { model: string; promptVersion: string };
   events?: SessionEvent[];
+  pendingContinuation?: string;
   activeChallenge?: {
     topicId: string;
     dimension: Dimension;
@@ -223,6 +225,7 @@ export const sessionSchema = z
       .object({ model: z.string(), promptVersion: z.string() })
       .optional(),
     events: z.array(eventSchema).max(2000).optional(),
+    pendingContinuation: z.string().optional(),
     activeChallenge: z
       .object({
         topicId: z.string().min(1).max(40),
@@ -284,6 +287,17 @@ export const sessionSchema = z
             "Saved evidence is invalid or mixes sample and live findings.",
         });
       }
+    }
+    if (
+      session.pendingContinuation &&
+      !session.evidence.some(
+        (entry) => entry.id === session.pendingContinuation,
+      )
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The pending response is missing from this session.",
+      });
     }
     if (
       new Set(session.evidence.map((e) => e.id)).size !==
