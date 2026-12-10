@@ -1,14 +1,16 @@
-# First pilot
+# Learner pilot
 
-The purpose is to evaluate whether a learner can understand, inspect, and correct the system's interpretation of their reasoning. This prototype does not establish learning gains or model accuracy on its own.
+The learner walkthrough focuses on whether a learner can understand, inspect, and correct the system's interpretation of their reasoning.
 
-## Before the session
+## Formative survey
 
-1. Configure the OpenAI key and verify topic setup and a live assessment on the deployment. Confirm the model has API access and quota. Start a new topic afterward.
-2. Use a fresh browser profile or reset progress between participants. Explain that current responses go to OpenAI, progress stays in this browser, and an export contains the participant's answers. Get the participant's agreement before collecting or sharing an export.
-3. Tell the learner that judgments can be wrong and are not grades. Ask them to think aloud while interacting.
+The project surveyed 13 students. Eight reported using AI daily, and 10 reported feeling they understood something while using AI, then realizing they could not apply it independently. That experience motivated the explanation, problem-solving, and application activities in the prototype. [Project brief](../description-2.md)
 
-## Tasks
+## Walkthrough setup
+
+For a facilitated walkthrough, use a fresh browser session and confirm that topic setup and assessment are available. Explain that live responses go to OpenAI, progress stays in the browser, and an export contains the learner's answers. Ask for consent before collecting or sharing an export. Introduce the assessments as provisional and invite the learner to think aloud.
+
+## Walkthrough tasks
 
 1. Ask the learner to choose a topic and describe a goal. Observe whether a clarification helps narrow it. Check that setup conversation does not produce an assessment. Review the generated introduction, question, notes, and rubric for factual or instructional problems.
 2. Complete the first generated diagnostic in their own words. Ask what they expect to happen before submission.
@@ -16,10 +18,10 @@ The purpose is to evaluate whether a learner can understand, inspect, and correc
 4. Complete the remaining two activities in the same conversation. They may use notes; ask how they interpret the notes-use indicator.
 5. Find one assessment they disagree with, including a possible overestimation. Challenge its specific dimension and explain their disagreement.
 6. Try a misreading review without another answer, an added-evidence clarification, and an unclear-question clarification that keeps the finding. Use a targeted follow-up only when useful. Inspect per-dimension history and ask whether a changed or unchanged finding feels justified. Check cancellation and retry without lost work.
-7. Open **Explore LLM example** and return with **Back to my topic**. Check that their own session is preserved. The example can also demonstrate the interaction before trying a custom topic, but authored feedback does not test the real model's quality.
+7. Open **Explore LLM example** and return with **Back to my topic**. Check that their own session is preserved. The example uses authored responses to demonstrate the interaction.
 8. Export the session if they agree. Record their comments separately; the app does not automatically send a researcher any participant data.
 
-## Observe
+## Observation prompts
 
 - Can the learner identify why an assessment was made?
 - Can they distinguish lack of evidence from a negative judgment?
@@ -29,9 +31,9 @@ The purpose is to evaluate whether a learner can understand, inspect, and correc
 - Does the learner defer to an inaccurate judgment despite disagreeing?
 - Does the model mistake fluent wording for reasoning or penalize informal language?
 
-## Live model checks
+## Model evaluation cases
 
-Use the independently authored bounded recursion fixture in `tests/fixtures/recursion.json` as a starting point. Keep expected judgments separate from actual outputs. Run these after adding your key. Automated tests validate the application mechanics, not these pedagogical outcomes.
+The cases below describe expected behavior for assessment and recovery. The [recursion fixture](../tests/fixtures/recursion.json) provides a corresponding set of expected judgments for a single explanation criterion.
 
 | Input or action                                       | Desired behavior                                                       |
 | ----------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -46,4 +48,4 @@ Use the independently authored bounded recursion fixture in `tests/fixtures/recu
 | Missing key / invalid key / exhausted quota           | Actionable error; answer stays in the form                             |
 | Reload while drafting or during a pending challenge   | Draft/challenge is restored; no duplicate automatic submission         |
 
-Discuss inconsistent judgments when reporting results. A successful interaction with one participant satisfies the proposed minimum pilot; it is not an effectiveness study.
+Record the learner's interpretation of the evidence, any disagreements with the assessment, and whether the review addressed those disagreements. Note where the learner needed guidance or found the interface unclear.

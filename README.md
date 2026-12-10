@@ -1,14 +1,19 @@
-# Understanding Model — MVP
+# Understanding Model
 
-This is an early prototype scoped to [description-2.md](description-2.md), not a complete tutoring product. It demonstrates one interaction:
+A learning prototype for college students who use conversational AI. Learners answer a question, inspect the AI's assessment and the evidence behind it, challenge a finding, and try a targeted follow-up to update the Understanding Model.
 
-Learners answer a question, inspect the assessment and evidence, challenge a finding, and try a follow-up to update the model.
+- [Demo video](https://youtu.be/uEDekNryzTE)
+- [Live prototype](https://learn-with-ai-haai-project.vercel.app/)
 
-## What is in scope
+## Project motivation
+
+In the project survey of 13 students, 8 reported using AI daily and 10 said they had felt they understood something while using AI, then realized they could not apply it independently. The prototype asks learners to show their reasoning and gives them a way to inspect and correct the AI's interpretation. See the [project brief](description-2.md) and the [learner walkthrough](docs/PILOT.md).
+
+## How it works
 
 The main entry point asks **what the learner wants to learn**. OpenAI can ask one clarification about scope, prior knowledge, or the learner's goal, then prepares a short introduction and exactly three diagnostic activities: explanation, problem solving, and application. Setup conversation is not counted as understanding evidence.
 
-**LLM fundamentals is a separate example project**, accessible with **Explore LLM example**. It demonstrates all MVP interactions without an API key, using:
+**LLM fundamentals** is a curated example accessible with **Explore LLM example**. It demonstrates the core interaction without an API key through three activities.
 
 1. **Explain:** describe tokens and tokenization.
 2. **Work through a problem:** calculate distances in a toy embedding space and interpret them.
@@ -16,17 +21,7 @@ The main entry point asks **what the learner wants to learn**. OpenAI can ask on
 
 The interface is a single conversation with a small understanding panel. Findings distinguish evidence of understanding, developing understanding, insufficient evidence, and not assessed. The learner can open **What this checks** before answering, inspect exact evidence and remaining gaps, record agreement, and challenge a specific finding. A review can reconsider the original answer, accept additional evidence, or clarify the task without requiring another quiz. Optional follow-ups update only their dimension. Earlier findings stay available in per-dimension history. Ambiguous responses can be **Unable to assess** rather than being treated as low ability.
 
-The UI uses basic styling and system fonts. Topic selection and clarification happen in the same conversation as the understanding checks.
-
-## What we are deferring
-
-- A course catalog, full curricula, and personalized learning paths.
-- Long-term learner modeling, mastery scores, and claims of measured learning gains.
-- Accounts, a database, cross-device sync, and researcher analytics.
-- Open-ended tutoring and ongoing lesson generation. Each custom topic has just three AI-generated diagnostics and one prepared follow-up per dimension. The LLM example remains curated.
-- Further visual polish and production-level traffic management.
-
-The milestone is a complete interaction tested with at least one learner. That pilot has not been conducted yet. See [docs/PILOT.md](docs/PILOT.md).
+Topic selection, clarification, and understanding checks happen in a single conversation. Each custom topic has three AI-generated diagnostics and one prepared follow-up per dimension.
 
 ## Run locally
 
@@ -56,9 +51,9 @@ Without a key, use **Explore LLM example**. It loads two sample responses and le
 
 Import the repository as a Next.js project. Add `OPENAI_API_KEY` and optionally `OPENAI_MODEL` in the project's environment variables, then deploy using `npm run build`. No database is required. The model must support the Responses API and Structured Outputs, and be accessible to your API project.
 
-After deployment, complete topic setup, a live activity, and a challenge before the pilot. No deployment or live API evaluation is implied by passing the local build. These anonymous endpoints have no distributed rate limiter; configure appropriate rate limiting for `/api/plan` and `/api/assess` before opening them to public traffic. Host checks are not authentication.
+Configure deployment-level rate limits for the anonymous `/api/plan` and `/api/assess` endpoints when deploying for public use.
 
-Generated activities and rubrics are signed on the server, and the assessment endpoint verifies that signature instead of trusting a client-edited rubric. Signing uses `OPENAI_API_KEY` by default. Optionally set a stable server-only `PLAN_SIGNING_SECRET`; rotating the signing key invalidates existing custom plans and requires starting a new topic. Signing verifies plan integrity, not factual correctness. AI-generated learning material still needs pilot review.
+The server signs generated activities and rubrics, and the assessment endpoint verifies the signature. Signing uses `OPENAI_API_KEY` by default. Optionally set a stable server-only `PLAN_SIGNING_SECRET`. Rotating the signing key invalidates existing custom plans and requires starting a new topic.
 
 ## Implementation
 
@@ -79,7 +74,7 @@ Only tested dimensions receive findings. A review or follow-up appends a finding
 
 ## Data and validation
 
-Custom-topic progress is saved under `understand-topic-session-v1`, the example under `understand-topic-example-v1`, and drafts under `understand-topic-drafts-v1`. Earlier prototype storage is left untouched. The app has no accounts, shared database, or analytics. Clearing browser data removes progress; exports contain mode, activities/criteria, setup conversation, responses, findings, review links and history, challenge reasons, reminder use, failure/recovery events, and available model/prompt versions. Sample exports omit live drafts. Earlier version-1 sessions remain readable; new fields absent from older findings are labeled as unrecorded. Use a fresh session between pilot participants.
+Custom-topic progress is saved under `understand-topic-session-v1`, the example under `understand-topic-example-v1`, and drafts under `understand-topic-drafts-v1`. The app has no accounts, shared database, or analytics. Clearing browser data removes progress; exports contain mode, activities/criteria, setup conversation, responses, findings, review links and history, challenge reasons, reminder use, failure/recovery events, and available model/prompt versions. Sample exports omit live drafts. Earlier version-1 sessions remain readable; new fields absent from older findings are labeled as unrecorded.
 
 In live mode, topic-setup messages go to OpenAI to narrow the topic and generate activities. Assessment requests send the current answer, challenge reason, and notes-use indication with the signed question, learner-visible criteria, and notes. Reconsideration sends the original answer and selected prior finding; additional-evidence review also sends the clarification. Other response history is not sent. Requests use `store: false`; consult [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data) for provider-side handling. In example mode, no OpenAI requests are sent.
 
@@ -91,8 +86,8 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Use `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` to use an installed Chrome. Browser tests start a production server with an empty key and use mocked live responses; they never call OpenAI. `npm run diagnose:ai` checks actual connectivity when a key is configured (one small API request), or names the exact missing setting. See [docs/VALIDATION.md](docs/VALIDATION.md) for the failure investigation, observed checks, bounded evaluation fixture, and unverified live path.
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` to use an installed Chrome. Browser tests start a production server with an empty key and use mocked live responses. `npm run diagnose:ai` checks API connectivity with one small request when a key is configured, or reports a missing key. See the [validation record](docs/VALIDATION.md) for observed checks, deployment diagnostics, and the assessment fixture.
 
-Checks cover evidence validation, challenge isolation, downward revisions, request validation, missing-key behavior, three-activity scope, signed-plan integrity, and a mocked flow covering topic clarification, generation, assessment, and reload. The mocked integration test exercises the actual OpenAI SDK with a simulated transport and no real API calls. These checks do not establish the quality of generated teaching material or live AI judgments, or demonstrate that learning occurred. Those remain pilot questions.
+Checks cover evidence validation, challenge isolation, downward revisions, request validation, missing-key behavior, three-activity scope, signed-plan integrity, and a mocked flow covering topic clarification, generation, assessment, and reload. The integration test exercises the OpenAI SDK with a simulated transport. These checks assess application behavior. The [learner walkthrough](docs/PILOT.md) focuses on how learners interpret evidence and exercise control over assessment reviews.
 
 Original project work includes the interface, curriculum, rubrics, prompts, evidence model, and correction flow. OpenAI supplies live evaluations and feedback. Next.js/React provide the framework, and Zod validates structured data. Implementation reference: [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). Numeric embeddings are invented teaching examples.
