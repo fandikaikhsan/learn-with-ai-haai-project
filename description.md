@@ -31,6 +31,7 @@ A key challenge is that the AI's learner model can be wrong. Overestimating unde
 We hope to learn how to design an AI system that builds and updates a model of a user's capabilities rather than simply responding to individual prompts. We also want to explore how different forms of learner behavior can serve as evidence of understanding and how an AI can communicate its assessments and uncertainty in a way that users can understand and appropriately trust.
 
 From the interaction design side, we want to learn how giving users visibility and control over an AI's model of them affects their experience. From the technical side, we want to learn how structured LLM outputs and prompting can be used to maintain and update a learner model across multiple interactions.
+
 ## Models and data
 
-The prototype uses the OpenAI API to generate diagnostic activities for custom topics and evaluate open-ended responses. Structured prompts and outputs represent findings across explanation, problem solving, and application. The LLM fundamentals example uses authored learning material and assessments. [Implementation and validation record](docs/VALIDATION.md)
+The prototype uses the OpenAI API to generate diagnostic activities for custom topics and evaluate open-ended responses. Structured prompts and outputs represent findings across explanation, problem solving, and application. The LLM fundamentals example uses authored learning material and assessments. [Implementation details](README.md#implementation)

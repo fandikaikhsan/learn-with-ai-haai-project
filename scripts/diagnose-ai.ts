@@ -35,7 +35,7 @@ async function main() {
     } catch (error) {
       await aiFailure("plan", error);
       console.error(
-        "Configuration check failed. Use the safe diagnostic category above and docs/VALIDATION.md to investigate in the deployment environment.",
+        "Configuration check failed. Use the diagnostic category above to investigate in the deployment environment.",
       );
       process.exitCode = 1;
     }

@@ -4,7 +4,7 @@ The learner walkthrough focuses on whether a learner can understand, inspect, an
 
 ## Formative survey
 
-The project surveyed 13 students. Eight reported using AI daily, and 10 reported feeling they understood something while using AI, then realizing they could not apply it independently. That experience motivated the explanation, problem-solving, and application activities in the prototype. [Project brief](../description-2.md)
+The project surveyed 13 students. Eight reported using AI daily, and 10 reported feeling they understood something while using AI, then realizing they could not apply it independently. That experience motivated the explanation, problem-solving, and application activities in the prototype. [Project brief](../description.md)
 
 ## Walkthrough setup
 

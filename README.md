@@ -7,7 +7,7 @@ A learning prototype for college students who use conversational AI. Learners an
 
 ## Project motivation
 
-In the project survey of 13 students, 8 reported using AI daily and 10 said they had felt they understood something while using AI, then realized they could not apply it independently. The prototype asks learners to show their reasoning and gives them a way to inspect and correct the AI's interpretation. See the [project brief](description-2.md) and the [learner walkthrough](docs/PILOT.md).
+In the project survey of 13 students, 8 reported using AI daily and 10 said they had felt they understood something while using AI, then realized they could not apply it independently. The prototype asks learners to show their reasoning and gives them a way to inspect and correct the AI's interpretation. See the [project brief](description.md) and the [learner walkthrough](docs/PILOT.md).
 
 ## How it works
 
@@ -86,7 +86,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Use `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` to use an installed Chrome. Browser tests start a production server with an empty key and use mocked live responses. `npm run diagnose:ai` checks API connectivity with one small request when a key is configured, or reports a missing key. See the [validation record](docs/VALIDATION.md) for observed checks, deployment diagnostics, and the assessment fixture.
+Use `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` to use an installed Chrome. Browser tests start a production server with an empty key and use mocked live responses. `npm run diagnose:ai` checks API connectivity with one small request when a key is configured, or reports a missing key.
 
 Checks cover evidence validation, challenge isolation, downward revisions, request validation, missing-key behavior, three-activity scope, signed-plan integrity, and a mocked flow covering topic clarification, generation, assessment, and reload. The integration test exercises the OpenAI SDK with a simulated transport. These checks assess application behavior. The [learner walkthrough](docs/PILOT.md) focuses on how learners interpret evidence and exercise control over assessment reviews.
 
